@@ -297,7 +297,7 @@ class GEARS:
        
         torch.save(self.best_model.state_dict(), os.path.join(path, 'model.pt'))
     
-    def predict(self, pert_list):
+    def predict(self, pert_list, adata = None):
         """
         Predict the transcriptome given a list of genes/gene combinations being
         perturbed
@@ -318,7 +318,11 @@ class GEARS:
         ## given a list of single/combo genes, return the transcriptome
         ## if uncertainty mode is on, also return uncertainty score.
         
-        self.ctrl_adata = self.adata[self.adata.obs['condition'] == 'ctrl']
+        if adata is None:
+            self.ctrl_adata = self.adata[self.adata.obs['condition'] == 'ctrl']
+        else:
+            self.ctrl_adata = adata
+
         for pert in pert_list:
             for i in pert:
                 if i not in self.pert_list:
