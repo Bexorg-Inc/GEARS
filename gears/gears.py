@@ -6,7 +6,7 @@ import torch
 import torch.optim as optim
 import torch.nn as nn
 from torch.optim.lr_scheduler import StepLR
-
+from tqdm import tqdm
 from .model import GEARS_Model
 from .inference import evaluate, compute_metrics, deeper_analysis, \
                   non_dropout_analysis
@@ -297,7 +297,7 @@ class GEARS:
        
         torch.save(self.best_model.state_dict(), os.path.join(path, 'model.pt'))
     
-    def predict(self, pert_list, adata = None):
+    def predict(self, pert_list, adata = None, mean: bool = True):
         """
         Predict the transcriptome given a list of genes/gene combinations being
         perturbed
@@ -339,30 +339,37 @@ class GEARS:
         
         from torch_geometric.data import DataLoader
         for pert in pert_list:
-            try:
-                #If prediction is already saved, then skip inference
-                results_pred['_'.join(pert)] = self.saved_pred['_'.join(pert)]
-                if self.config['uncertainty']:
-                    results_logvar_sum['_'.join(pert)] = self.saved_logvar_sum['_'.join(pert)]
-                continue
-            except:
-                pass
+            # try:
+            #     #If prediction is already saved, then skip inference
+            #     results_pred['_'.join(pert)] = self.saved_pred['_'.join(pert)]
+            #     if self.config['uncertainty']:
+            #         results_logvar_sum['_'.join(pert)] = self.saved_logvar_sum['_'.join(pert)]
+            #     continue
+            # except:
+            #     pass
             
             cg = create_cell_graph_dataset_for_prediction(pert, self.ctrl_adata,
-                                                    self.pert_list, self.device)
+                                                    self.pert_list, self.device, num_samples = len(self.ctrl_adata))
             loader = DataLoader(cg, 300, shuffle = False)
-            batch = next(iter(loader))
-            batch.to(self.device)
+            results = []
 
-            with torch.no_grad():
-                if self.config['uncertainty']:
-                    p, unc = self.best_model(batch)
-                    results_logvar['_'.join(pert)] = np.mean(unc.detach().cpu().numpy(), axis = 0)
-                    results_logvar_sum['_'.join(pert)] = np.exp(-np.mean(results_logvar['_'.join(pert)]))
-                else:
-                    p = self.best_model(batch)
+            for batch in tqdm(loader):
+                batch.to(self.device)
+
+                with torch.no_grad():
+                    if self.config['uncertainty']:
+                        p, unc = self.best_model(batch)
+                        results_logvar['_'.join(pert)] = np.mean(unc.detach().cpu().numpy(), axis = 0)
+                        results_logvar_sum['_'.join(pert)] = np.exp(-np.mean(results_logvar['_'.join(pert)]))
+                    else:
+                        p = self.best_model(batch)
+                
+                results.append(p.detach().cpu().numpy())
                     
-            results_pred['_'.join(pert)] = np.mean(p.detach().cpu().numpy(), axis = 0)
+            if mean:        
+                results_pred['_'.join(pert)] = np.mean(results, axis = 0)
+            else:
+                results_pred['_'.join(pert)] = np.concatenate(results, axis = 0)
                 
         self.saved_pred.update(results_pred)
         
